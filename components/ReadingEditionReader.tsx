@@ -10,7 +10,23 @@ import CourseAppearanceFrame from "@/components/CourseAppearanceFrame";
 import CourseWorld from "@/components/CourseWorld";
 import LongReadingDock from "@/components/LongReadingDock";
 import LumenField from "@/components/LumenField";
+import PatinaCopy from "@/components/PatinaCopy";
 import ReadingSpine from "@/components/ReadingSpine";
+import { useActiveReadingTime } from "@/components/useActiveReadingTime";
+import {
+  accruePatinaDwell,
+  derivePatinaMarks,
+  emptyPatinaLedger,
+  isPatinaLedgerEmpty,
+  patinaBinIndex,
+  patinaCopyHistory,
+  recordPatinaStop,
+  recordPatinaVisit,
+  sanitizePatinaLedger,
+  serializePatinaLedger,
+  PATINA_MIN_SESSION_MS,
+  type PatinaLedger,
+} from "@/lib/patina";
 import {
   isSightlineMode,
   sanitizeQuestMarks,
@@ -61,6 +77,7 @@ type StoredSettings = {
   width?: ReadingWidth;
   atmosphere?: ReadingAtmosphereMode;
   typeface?: ReadingTypeface;
+  patina?: boolean;
   lumen?: boolean;
   focus?: boolean;
   sightline?: SightlineMode;
@@ -84,6 +101,10 @@ function settingsKey() {
 
 function questMarksKey(bookId: number) {
   return `bookquest.book.${bookId}.quest-marks`;
+}
+
+function patinaKey(bookId: number) {
+  return `bookquest.book.${bookId}.patina`;
 }
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -224,6 +245,8 @@ export default function ReadingEditionReader({
   const [questMarksReady, setQuestMarksReady] = useState(false);
   const [atmosphere, setAtmosphere] = useState<ReadingAtmosphereMode>("auto");
   const [typeface, setTypeface] = useState<ReadingTypeface>("auto");
+  const [patinaEnabled, setPatinaEnabled] = useState(true);
+  const [patina, setPatina] = useState<PatinaLedger | null>(null);
   const [fontSize, setFontSize] = useState(19);
   const [lineHeight, setLineHeight] = useState(1.82);
   const [width, setWidth] = useState<ReadingWidth>("balanced");
@@ -237,6 +260,10 @@ export default function ReadingEditionReader({
   const [atlasOpen, setAtlasOpen] = useState(false);
   const [readerAnnouncement, setReaderAnnouncement] = useState("");
   const [deleteError, setDeleteError] = useState("");
+  const patinaRef = useRef<PatinaLedger | null>(null);
+  const patinaDirty = useRef(false);
+  const patinaSittingMilliseconds = useRef(0);
+  const patinaVisitedBins = useRef(new Set<number>());
   const unitCache = useRef(new Map<number, ReadingUnit>());
   const unitRequest = useRef(0);
   const searchRequest = useRef(0);
@@ -268,6 +295,7 @@ export default function ReadingEditionReader({
     if (settings.width === "focused" || settings.width === "balanced" || settings.width === "wide") setWidth(settings.width);
     if (isReadingAtmosphereMode(settings.atmosphere)) setAtmosphere(settings.atmosphere);
     if (isReadingTypeface(settings.typeface)) setTypeface(settings.typeface);
+    if (typeof settings.patina === "boolean") setPatinaEnabled(settings.patina);
     if (typeof settings.lumen === "boolean") setLumenMode(settings.lumen);
     if (typeof settings.focus === "boolean") setFocusMode(settings.focus);
     if (isSightlineMode(settings.sightline)) setSightline(settings.sightline);
@@ -276,8 +304,8 @@ export default function ReadingEditionReader({
 
   useEffect(() => {
     if (!settingsReady) return;
-    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, typeface, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
-  }, [atmosphere, focusMode, fontSize, lineHeight, lumenMode, settingsReady, sightline, typeface, width]);
+    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, typeface, patina: patinaEnabled, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
+  }, [atmosphere, focusMode, fontSize, lineHeight, lumenMode, patinaEnabled, settingsReady, sightline, typeface, width]);
 
   useEffect(() => {
     setQuestMarks(sanitizeQuestMarks(readStoredJson<unknown>(questMarksKey(bookId), [])));
@@ -288,6 +316,77 @@ export default function ReadingEditionReader({
     if (!questMarksReady) return;
     writeStoredJson(questMarksKey(bookId), questMarks);
   }, [bookId, questMarks, questMarksReady]);
+
+  const unitCount = book?.sourceChapterCount ?? 0;
+
+  useEffect(() => {
+    if (unitCount <= 0) return;
+    const ledger = sanitizePatinaLedger(readStoredJson<unknown>(patinaKey(bookId), null), unitCount);
+    patinaRef.current = ledger;
+    patinaVisitedBins.current = new Set();
+    patinaSittingMilliseconds.current = 0;
+    patinaDirty.current = false;
+    setPatina(ledger);
+  }, [bookId, unitCount]);
+
+  const flushPatina = useCallback(() => {
+    const ledger = patinaRef.current;
+    if (!ledger || !patinaDirty.current) return;
+    patinaDirty.current = false;
+    const serialized = serializePatinaLedger(ledger);
+    try {
+      if (serialized) localStorage.setItem(patinaKey(bookId), serialized);
+    } catch {
+      // Private browsing and storage quotas must never block reading.
+    }
+    setPatina(ledger);
+  }, [bookId]);
+
+  // Only visible, active reading accrues wear; the hook excludes hidden tabs,
+  // open dialogs, and idle time, exactly as Lumen Voyage counts a voyage.
+  useActiveReadingTime((delta) => {
+    const ledger = patinaRef.current;
+    if (!ledger || unitCount <= 0) return;
+    const bin = patinaBinIndex(unitIndex, unitCount, ledger.bins);
+    let next = accruePatinaDwell(ledger, bin, delta);
+    if (!patinaVisitedBins.current.has(bin)) {
+      patinaVisitedBins.current.add(bin);
+      next = recordPatinaVisit(next, bin);
+    }
+    patinaRef.current = next;
+    patinaSittingMilliseconds.current += delta;
+    patinaDirty.current = true;
+  }, patinaEnabled && !showCover && unitCount > 0);
+
+  useEffect(() => {
+    if (!patinaEnabled) return;
+    const timer = window.setInterval(flushPatina, 15_000);
+    return () => {
+      window.clearInterval(timer);
+      flushPatina();
+    };
+  }, [flushPatina, patinaEnabled]);
+
+  /** A sitting shorter than the minimum was a glance, and leaves no crease. */
+  const endPatinaSitting = useCallback(() => {
+    const ledger = patinaRef.current;
+    if (!ledger || patinaSittingMilliseconds.current < PATINA_MIN_SESSION_MS) return;
+    patinaRef.current = recordPatinaStop(ledger, (progressRef.current?.overallProgress ?? 0) / 100);
+    patinaSittingMilliseconds.current = 0;
+    patinaDirty.current = true;
+    flushPatina();
+  }, [flushPatina]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") endPatinaSitting();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      endPatinaSitting();
+    };
+  }, [endPatinaSitting]);
 
   const rememberUnit = useCallback((next: ReadingUnit) => {
     unitCache.current.set(next.index, next);
@@ -678,6 +777,17 @@ export default function ReadingEditionReader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  function rebindCopy() {
+    if (!book || !confirm(`Rebind “${book.title}”? Its wear and the record behind it are cleared. This cannot be undone.`)) return;
+    const fresh = emptyPatinaLedger(book.sourceChapterCount);
+    patinaRef.current = fresh;
+    patinaVisitedBins.current = new Set();
+    patinaSittingMilliseconds.current = 0;
+    patinaDirty.current = true;
+    flushPatina();
+    setReaderAnnouncement("This copy was rebound. Its wear is cleared.");
+  }
+
   async function removeBook() {
     if (preview) return;
     if (!book || !confirm(`Remove “${book.title}” and its saved reading progress? This cannot be undone.`)) return;
@@ -711,6 +821,13 @@ export default function ReadingEditionReader({
   const dialStyle = { "--dial-progress": `${unitProgress * 3.6}deg` } as CSSProperties;
   const sightlineStyle = { "--sightline-height": `${Math.round(fontSize * lineHeight * 3 + 18)}px` } as CSSProperties;
   const voyageModeActive = Boolean(voyageSession || sightline !== "off" || focusMode);
+  // High contrast keeps its promise: no decorative layer over the copy.
+  const patinaVisible = patinaEnabled && patina !== null && appearance.surface !== "contrast";
+  const patinaSeed = `${book.id}:${book.title}`;
+  const patinaMarks = patina ? derivePatinaMarks(patina, book.outline, { seed: patinaSeed }) : null;
+  const copyHistory = patinaMarks
+    ? patinaCopyHistory(patinaMarks, { unitKind: book.unitKind, questMarkCount: questMarks.length })
+    : [];
 
   return <CourseAppearanceFrame appearance={appearance} className={`${styles.themeFrame} ${lumenMode ? styles.lumenMode : ""} ${focusMode ? styles.focusMode : ""} ${voyageSession ? styles.voyageMode : ""} ${sightline === "passage" ? styles.passageSightlineMode : ""}`}>
     <div ref={shellRef} className={styles.shell}>
@@ -745,6 +862,7 @@ export default function ReadingEditionReader({
             <small>{preview ? "Original words preserved · demo progress stays in this browser · no AI credits while reading" : "Original words preserved · private to your account · no AI credits while reading"}</small>
           </div>
           <div className={styles.coverWorld}><CourseWorld seed={`${book.id}:${book.title}`} theme={appearance.worldTheme} title={book.title} progress={visibleProgress} className={styles.world} /><ArtifactCoverImage kind="book" artifactId={book.id} contentHash={book.coverHash} variant="book" priority /></div>
+          {patinaVisible && patina && <PatinaCopy ledger={patina} outline={book.outline} seed={patinaSeed} />}
         </section>
       </main> : <div className={styles.readerLayout}>
         <aside className={styles.contentsRail}>
@@ -849,7 +967,18 @@ export default function ReadingEditionReader({
       <dialog ref={appearanceDialog} className={styles.dialog} aria-labelledby={`reading-vibe-${book.id}`}>
         <header><div><p>Make the room yours</p><h2 id={`reading-vibe-${book.id}`} className="display">Reading vibe</h2></div><button type="button" onClick={() => appearanceDialog.current?.close()} aria-label="Close reading appearance">×</button></header>
         <div className={styles.settingsBody}>
-          <fieldset><legend>Living page</legend><label className={styles.lumenToggle}><input type="checkbox" checked={lumenMode} onChange={(event) => setLumenMode(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Lumen reading light</strong><small>Follows your active passage and evolves with progress. No AI, sound, or rewritten text.</small></label><small>Keyboard shortcut: Alt + L. Reduced-motion preferences are respected automatically.</small></fieldset>
+          <fieldset><legend>Living page</legend>
+            <label className={styles.lumenToggle}><input type="checkbox" checked={lumenMode} onChange={(event) => setLumenMode(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Lumen reading light</strong><small>Follows your active passage and evolves with progress. No AI, sound, or rewritten text.</small></label>
+            <label className={`${styles.lumenToggle} ${styles.stackedToggle}`}><input type="checkbox" checked={patinaEnabled} onChange={(event) => setPatinaEnabled(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Patina</strong><small>This copy shows its reading: the fore-edge darkens where you linger, the spine creases where you stop. Turning this off hides the wear without clearing it.</small></label>
+            <small>Keyboard shortcut: Alt + L. Reduced-motion preferences are respected automatically.</small>
+          </fieldset>
+          <fieldset><legend>This copy</legend>
+            <div className={styles.copyHistory}>
+              {copyHistory.map((sentence) => <p key={sentence}>{sentence}</p>)}
+            </div>
+            <button type="button" className={styles.rebindButton} onClick={rebindCopy} disabled={!patina || isPatinaLedgerEmpty(patina)}>Rebind this copy</button>
+            <small>Rebinding clears the wear and the record behind it. This cannot be undone. Nothing here leaves your browser, and no times of day are ever stored.</small>
+          </fieldset>
           {!preview && <fieldset><legend>Book cover</legend><div className={styles.coverSettingPreview} aria-label="Current book cover preview"><CourseWorld seed={`${book.id}:${book.title}:settings`} theme={appearance.worldTheme} title={book.title} progress={visibleProgress} className={styles.world} /><ArtifactCoverImage kind="book" artifactId={book.id} contentHash={book.coverHash} variant="book" /></div><CoverImageEditor kind="book" artifactId={book.id} title={book.title} coverHash={book.coverHash} compact onChanged={(coverHash) => setBook((current) => current ? { ...current, coverHash } : current)} /></fieldset>}
           <fieldset><legend>Reading theme</legend>
             <div className={styles.themeGrid}>

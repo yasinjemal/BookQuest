@@ -486,6 +486,11 @@ ol.sourceList { list-style: decimal; }
 .lumenToggle input:focus-visible + span { outline: 3px solid var(--course-focus-ring); outline-offset: 3px; }
 .lumenToggle strong { font-size: .68rem; }
 .lumenToggle small { margin-top: .14rem; color: var(--course-ink-soft); font-size: .55rem; line-height: 1.5; }
+.stackedToggle { margin-top: .9rem; border-top: 1px solid var(--course-line); padding-top: .9rem; }
+.copyHistory { display: grid; gap: .3rem; }
+.copyHistory p { color: var(--course-ink); font-family: var(--font-longform), Georgia, serif; font-size: .74rem; line-height: 1.55; }
+.rebindButton { min-height: 2.75rem; margin-top: .9rem; border: 1px solid var(--course-line-deep); border-radius: 999px; padding: .6rem 1rem; font-size: .62rem; font-weight: 800; }
+.rebindButton:disabled { opacity: .45; }
 .coverSettingPreview { position: relative; width: 5.5rem; aspect-ratio: 2 / 3; overflow: hidden; border: 1px solid var(--course-line-deep); border-radius: .75rem; background: var(--course-page); box-shadow: var(--course-card-shadow); }
 .coverSettingPreview .world { min-height: 100%; }
 .modeGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
