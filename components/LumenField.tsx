@@ -7,11 +7,14 @@ export default function LumenField({
   progress,
   signal,
   enabled,
+  intensity = "normal",
 }: {
   seed: string;
   progress: number;
   signal: number;
   enabled: boolean;
+  /** "quiet" keeps the light from tinting high-contrast reading themes. */
+  intensity?: "normal" | "quiet";
 }) {
   const hash = stableReadingHash(seed);
   const motes = Array.from({ length: 8 }, (_, index) => ({
@@ -22,7 +25,7 @@ export default function LumenField({
   }));
   const style = {
     "--lumen-progress": `${Math.max(0, Math.min(100, progress))}`,
-    "--lumen-opacity": `${0.055 + Math.max(0.2, Math.min(1, signal)) * 0.06}`,
+    "--lumen-opacity": `${(0.055 + Math.max(0.2, Math.min(1, signal)) * 0.06) * (intensity === "quiet" ? 0.35 : 1)}`,
     "--lumen-scale": `${0.85 + Math.max(0.2, Math.min(1, signal)) * 0.22}`,
     "--lumen-scale-active": `${0.94 + Math.max(0.2, Math.min(1, signal)) * 0.25}`,
     "--lumen-origin-x": `${22 + (hash % 57)}%`,

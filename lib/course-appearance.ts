@@ -25,8 +25,8 @@ export const COURSE_WORLD_THEMES = [
 ] as const;
 
 export const COURSE_TYPOGRAPHIES = ["editorial", "literary", "modern", "clear"] as const;
-export const COURSE_SURFACES = ["parchment", "ivory", "mist", "herbarium", "rose", "noir", "evergreen", "sand", "pearl", "frost"] as const;
-export const COURSE_ACCENTS = ["lime", "amber", "teal", "rose", "dusk", "moss", "crimson", "gold", "emerald", "jade", "cyan"] as const;
+export const COURSE_SURFACES = ["parchment", "ivory", "mist", "herbarium", "rose", "noir", "evergreen", "sand", "pearl", "frost", "sepia", "ember", "twilight", "obsidian", "contrast"] as const;
+export const COURSE_ACCENTS = ["lime", "amber", "teal", "rose", "dusk", "moss", "crimson", "gold", "emerald", "jade", "cyan", "copper", "violet", "ice"] as const;
 export const COURSE_ATMOSPHERES = ["full", "quiet"] as const;
 export const COURSE_READING_WIDTHS = ["focused", "balanced", "wide"] as const;
 export const COURSE_TEMPLATE_IDS = [
@@ -167,6 +167,9 @@ export const COURSE_ACCENT_HEX: Record<CourseAccent, string> = {
   emerald: "#2E8B68",
   jade: "#2B8C7F",
   cyan: "#37B6D4",
+  copper: "#8F5528",
+  violet: "#A79BF2",
+  ice: "#8FCFE6",
 };
 
 export const COURSE_ACCENT_CONTRAST: Record<CourseAccent, string> = {
@@ -181,6 +184,9 @@ export const COURSE_ACCENT_CONTRAST: Record<CourseAccent, string> = {
   emerald: "#04130F",
   jade: "#04130F",
   cyan: "#082631",
+  copper: "#FFFFFF",
+  violet: "#16112B",
+  ice: "#06222E",
 };
 
 export type CourseWorldLockCopy = {

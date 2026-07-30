@@ -456,6 +456,31 @@ h3 {
   background-size: auto, 44px 44px, 44px 44px;
 }
 
+.course-appearance[data-course-surface="sepia"] {
+  background-image:
+    radial-gradient(rgba(59, 44, 23, 0.05) 0.6px, transparent 0.6px),
+    linear-gradient(155deg, rgba(143, 85, 40, 0.07), transparent 42%);
+  background-size: 7px 7px, auto;
+}
+
+.course-appearance[data-course-surface="ember"] {
+  background-image:
+    radial-gradient(circle at 12% 4%, rgba(240, 179, 90, 0.11), transparent 24rem),
+    radial-gradient(circle at 92% 88%, rgba(240, 179, 90, 0.06), transparent 22rem);
+}
+
+.course-appearance[data-course-surface="twilight"] {
+  background-image:
+    radial-gradient(circle at 82% 4%, rgba(167, 155, 242, 0.14), transparent 26rem),
+    radial-gradient(circle at 10% 92%, rgba(56, 82, 148, 0.16), transparent 24rem);
+}
+
+/* Midnight stays flat: gradients on true black cost OLED power and can band. */
+.course-appearance[data-course-surface="obsidian"],
+.course-appearance[data-course-surface="contrast"] {
+  background-image: none;
+}
+
 .course-appearance[data-course-world="shadow"] {
   --color-sidebar: #08080b;
   --color-pine: #09090c;

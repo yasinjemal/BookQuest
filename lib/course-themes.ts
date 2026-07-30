@@ -58,6 +58,11 @@ export const COURSE_SURFACE_TOKENS: Record<CourseSurface, SurfaceTokens> = {
   sand: { page: "#E9E2D4", canvas: "#F7F3E9", raised: "#FFFCF5", line: "#D5CCBC", lineDeep: "#B8A993", ink: "#18372F", inkSoft: "#59645C" },
   pearl: { page: "#F0F1EA", canvas: "#FCFBF4", raised: "#FFFFFF", line: "#D7D9CC", lineDeep: "#B8BDAE", ink: "#15372F", inkSoft: "#59645C" },
   frost: { page: "#E8F0F3", canvas: "#F7FBFC", raised: "#FFFFFF", line: "#C8D9DF", lineDeep: "#9FBBC5", ink: "#102F3C", inkSoft: "#526B76" },
+  sepia: { page: "#F1E4CE", canvas: "#F8EEDC", raised: "#FDF6E9", line: "#DDC9A6", lineDeep: "#C0A67F", ink: "#3B2C17", inkSoft: "#6A5433" },
+  ember: { page: "#17110C", canvas: "#1E1710", raised: "#261D15", line: "#3B2D1F", lineDeep: "#55402C", ink: "#F6E7D2", inkSoft: "#C0A98C" },
+  twilight: { page: "#0B0F1E", canvas: "#131A2D", raised: "#1A2238", line: "#2B3552", lineDeep: "#40507A", ink: "#E7ECFB", inkSoft: "#A9B5D6" },
+  obsidian: { page: "#000000", canvas: "#0A0A0C", raised: "#121216", line: "#26262C", lineDeep: "#3B3B44", ink: "#F4F4F6", inkSoft: "#ADADB6" },
+  contrast: { page: "#FFFFFF", canvas: "#FFFFFF", raised: "#FFFFFF", line: "#9A9A9A", lineDeep: "#5C5C5C", ink: "#000000", inkSoft: "#303030" },
 };
 
 const requestedPresetIds = [

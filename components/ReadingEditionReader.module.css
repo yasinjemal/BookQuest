@@ -179,6 +179,8 @@
 
 .readingColumn { min-width: 0; }
 .readingPaper {
+  /* Overridden per reader when a Type style other than the theme default is chosen. */
+  --reader-longform: var(--font-longform), Georgia, serif;
   width: min(100%, calc(var(--reader-measure) + clamp(2rem, 9vw, 8rem)));
   margin-inline: auto;
   padding-bottom: 2rem;
@@ -283,6 +285,8 @@
   box-shadow: -1rem 0 3rem color-mix(in srgb, var(--course-accent) var(--lumen-strength), transparent);
   transform: translateX(.28rem);
 }
+/* The High contrast theme keeps the active passage marked by an outline, never a wash of colour. */
+.themeFrame[data-course-surface="contrast"].lumenMode .passage[data-active="true"] { background: none; box-shadow: none; outline: 2px solid var(--course-accent-ink); outline-offset: .5rem; }
 .lumenMode .passage[data-active="true"] .passageMarker { color: var(--course-accent-ink); opacity: 1; transform: translateX(-.2rem); }
 .lumenMode .passage[data-active="true"] .passageMarker i { border-color: var(--course-accent); background: var(--course-accent); box-shadow: 0 0 0 .32rem color-mix(in srgb, var(--course-accent) 12%, transparent), 0 0 1.2rem color-mix(in srgb, var(--course-accent) 52%, transparent); }
 .passageSightlineMode .passage[data-active="true"]::before { opacity: 1; transform: scaleY(1); }
@@ -294,7 +298,7 @@
 .sourceQuote {
   overflow-wrap: anywhere;
   color: var(--course-ink);
-  font-family: var(--font-longform), Georgia, serif;
+  font-family: var(--reader-longform);
   font-size: var(--reader-font-size);
   font-optical-sizing: auto;
   line-height: var(--reader-line-height);
@@ -310,7 +314,7 @@
   font-size: 4.25em;
   line-height: .72;
 }
-.sourceHeading { margin: 0; font-family: var(--font-longform), Georgia, serif; font-size: calc(var(--reader-font-size) * 1.55); font-weight: 520; line-height: 1.12; letter-spacing: -.025em; }
+.sourceHeading { margin: 0; font-family: var(--reader-longform); font-size: calc(var(--reader-font-size) * 1.55); font-weight: 520; line-height: 1.12; letter-spacing: -.025em; }
 .sourceList { display: grid; gap: .65em; padding-left: 1.4em; }
 ul.sourceList { list-style: disc; }
 ol.sourceList { list-style: decimal; }
@@ -490,6 +494,25 @@ ol.sourceList { list-style: decimal; }
 .modeGrid span { display: flex; min-height: 2.8rem; align-items: center; justify-content: center; border: 1px solid var(--course-line-deep); border-radius: .75rem; padding: .55rem; font-size: .62rem; font-weight: 750; text-align: center; }
 .modeGrid input:checked + span { border-color: var(--course-primary); background: var(--course-primary); color: var(--course-on-primary); }
 .modeGrid input:focus-visible + span { outline: 3px solid var(--course-focus-ring); outline-offset: 3px; }
+.modeGrid span[data-reading-typeface="editorial"] { font-family: var(--font-editorial), Georgia, serif; }
+.modeGrid span[data-reading-typeface="literary"] { font-family: Georgia, "Times New Roman", serif; }
+.modeGrid span[data-reading-typeface="modern"] { font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif; }
+.modeGrid span[data-reading-typeface="clear"] { font-family: Verdana, Arial, sans-serif; }
+.themeGroup { margin-top: .8rem; }
+.themeGroup > p { margin-bottom: .35rem; color: var(--course-ink-soft); font-size: .46rem; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+.themeGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.themeCard { position: relative; }
+.themeCard input { position: absolute; opacity: 0; }
+.themeCard > span { display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); align-items: center; gap: 0 .55rem; height: 100%; border: 1px solid var(--course-line-deep); border-radius: .8rem; padding: .55rem .6rem; text-align: left; }
+.themeCard strong { font-size: .6rem; font-weight: 800; line-height: 1.25; }
+.themeCard small { grid-column: 2; margin-top: .16rem; color: var(--course-ink-soft); font-size: .46rem; line-height: 1.4; }
+/* The accent reads on light and dark surfaces alike; the primary can vanish into a dark theme. */
+.themeCard input:checked + span { border-color: var(--course-accent); box-shadow: inset 0 0 0 2px var(--course-accent); background: color-mix(in srgb, var(--course-accent) 10%, var(--course-canvas)); }
+.themeCard input:checked + span strong { color: var(--course-accent-ink); }
+.themeCard input:focus-visible + span { outline: 3px solid var(--course-focus-ring); outline-offset: 3px; }
+.themeSwatch { position: relative; display: block; width: 1.9rem; aspect-ratio: 1; grid-row: 1 / span 2; overflow: hidden; border: 1px solid var(--course-line-deep); border-radius: .5rem; background: var(--swatch-page); }
+.themeSwatch b { position: absolute; inset: 32% 12% 12% 14%; border-radius: .18rem .18rem 0 0; background: var(--swatch-canvas); box-shadow: inset 0 .18rem 0 -.1rem var(--swatch-ink); }
+.themeSwatch em { position: absolute; top: 14%; left: 14%; width: 34%; height: 12%; border-radius: 999px; background: var(--swatch-accent); }
 .stepper { display: grid; grid-template-columns: 3rem 1fr 3rem; align-items: center; gap: .5rem; }
 .stepper button { min-height: 2.75rem; border: 1px solid var(--course-line-deep); border-radius: .75rem; font-weight: 850; }
 .stepper button:disabled { opacity: .42; }
@@ -547,6 +570,7 @@ ol.sourceList { list-style: decimal; }
   .unitFooter { grid-template-columns: 1fr; }
   .unitFooter > :last-child { text-align: left; }
   .passageMarker { right: calc(100% + .55rem); }
+  .themeGrid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 30rem) {
@@ -635,6 +659,8 @@ ol.sourceList { list-style: decimal; }
   .lumenDial { border: 2px solid Highlight; background: Canvas; }
   .lumenDial::before { background: Canvas; }
   .modeGrid input:checked + span { border: 2px solid Highlight; }
+  .themeCard input:checked + span { border: 2px solid Highlight; background: Canvas; box-shadow: none; }
+  .themeSwatch { display: none; }
   .sightlineHorizon { border-color: Highlight; background: Canvas; box-shadow: none; }
   .sightlineHorizon span { background: Highlight; }
   .passageSightlineMode .passage[data-active="true"] { outline: 2px solid Highlight; }

@@ -1,10 +1,29 @@
 import { describe, expect, it } from "vitest";
+import { CourseAppearanceSchema } from "../lib/course-appearance";
+import { COURSE_SURFACE_TOKENS } from "../lib/course-themes";
 import type { Chapter } from "../lib/extract";
+import { READING_ATMOSPHERE_IDS } from "../lib/reading-types";
 import {
   cleanBookTitle,
   deriveReadingEditionProfile,
+  isReadingAtmosphereMode,
+  readingAppearance,
+  readingThemeSwatch,
+  READING_ATMOSPHERES,
   READING_VIBES,
 } from "../lib/reading-vibe";
+
+function luminance(hex: string) {
+  const channels = [1, 3, 5]
+    .map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrast(first: string, second: string) {
+  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 function words(count: number, word = "word") {
   return Array.from({ length: count }, () => word).join(" ");
@@ -107,6 +126,61 @@ describe("deterministic Reading Edition profiles", () => {
         readingWidth: expect.any(String),
       });
     }
+  });
+});
+
+describe("reader-chosen reading themes", () => {
+  it("keeps every theme a valid, unique, grouped appearance", () => {
+    const ids = READING_ATMOSPHERES.map((theme) => theme.id);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBeGreaterThanOrEqual(8);
+    for (const theme of READING_ATMOSPHERES) {
+      expect(READING_ATMOSPHERE_IDS).toContain(theme.id);
+      expect(theme.name.trim().length, theme.id).toBeGreaterThan(0);
+      expect(theme.description.trim().length, theme.id).toBeGreaterThan(0);
+      expect(CourseAppearanceSchema.safeParse(theme.appearance).success, theme.id).toBe(true);
+    }
+    expect(new Set(READING_ATMOSPHERES.map((theme) => theme.group)).size).toBeGreaterThan(1);
+  });
+
+  it("keeps body text readable in every theme", () => {
+    for (const theme of READING_ATMOSPHERES) {
+      const tokens = COURSE_SURFACE_TOKENS[theme.appearance.surface];
+      for (const background of [tokens.page, tokens.canvas, tokens.raised]) {
+        expect(contrast(tokens.ink, background), `${theme.id} on ${background}`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
+  it("still honours the reading modes stored by earlier releases", () => {
+    for (const legacy of ["auto", "paper", "night", "focus"] as const) {
+      expect(isReadingAtmosphereMode(legacy)).toBe(true);
+    }
+    expect(isReadingAtmosphereMode("moonbeam")).toBe(false);
+    expect(readingAppearance("story-path", "auto")).toEqual(READING_VIBES["story-path"].appearance);
+    expect(readingAppearance("story-path", "paper")).toEqual(READING_VIBES["archive-glow"].appearance);
+    expect(readingAppearance("story-path", "night")).toEqual(READING_VIBES["night-ink"].appearance);
+    expect(readingAppearance("story-path", "focus")).toEqual(READING_VIBES["clear-day"].appearance);
+  });
+
+  it("applies a chosen typeface without disturbing the rest of the room", () => {
+    const base = readingAppearance("cosmic-margin", "midnight");
+    const restyled = readingAppearance("cosmic-margin", "midnight", "clear");
+
+    expect(restyled).toEqual({ ...base, typography: "clear" });
+    expect(readingAppearance("cosmic-margin", "midnight", "auto")).toEqual(base);
+  });
+
+  it("previews each theme with its own real palette", () => {
+    const swatches = READING_ATMOSPHERE_IDS.map((mode) => readingThemeSwatch("modern-atlas", mode));
+
+    for (const swatch of swatches) {
+      for (const color of [swatch.page, swatch.canvas, swatch.ink, swatch.accent]) {
+        expect(color).toMatch(/^#[0-9A-F]{6}$/i);
+      }
+    }
+    expect(new Set(swatches.map((swatch) => swatch.page)).size).toBeGreaterThanOrEqual(8);
   });
 });
 

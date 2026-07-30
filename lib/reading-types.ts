@@ -1,4 +1,4 @@
-import type { CourseAppearance } from "./course-appearance";
+import type { CourseAppearance, CourseTypography } from "./course-appearance";
 
 export const READING_VIBE_IDS = [
   "archive-glow",
@@ -10,15 +10,56 @@ export const READING_VIBE_IDS = [
   "cosmic-margin",
 ] as const;
 
+/**
+ * Reader-chosen rooms. "auto", "paper", "night", and "focus" are the original
+ * ids and must keep working: they are already stored in reader localStorage.
+ */
+export const READING_ATMOSPHERE_IDS = [
+  "auto",
+  "paper",
+  "sepia",
+  "focus",
+  "harbor",
+  "meadow",
+  "blossom",
+  "ember",
+  "twilight",
+  "night",
+  "midnight",
+  "deepwood",
+  "contrast",
+] as const;
+
+export const READING_ATMOSPHERE_GROUPS = ["daylight", "evening", "night", "accessible"] as const;
+
+export const READING_TYPEFACES = ["auto", "editorial", "literary", "modern", "clear"] as const;
+
 export type ReadingVibeId = (typeof READING_VIBE_IDS)[number];
 export type ReadingUnitKind = "page" | "chapter" | "section";
-export type ReadingAtmosphereMode = "auto" | "paper" | "night" | "focus";
+export type ReadingAtmosphereMode = (typeof READING_ATMOSPHERE_IDS)[number];
+export type ReadingAtmosphereGroup = (typeof READING_ATMOSPHERE_GROUPS)[number];
+export type ReadingTypeface = "auto" | CourseTypography;
 
 export interface ReadingVibeDefinition {
   id: ReadingVibeId;
   name: string;
   description: string;
   appearance: CourseAppearance;
+}
+
+export interface ReadingAtmosphereDefinition {
+  id: Exclude<ReadingAtmosphereMode, "auto">;
+  name: string;
+  description: string;
+  group: ReadingAtmosphereGroup;
+  appearance: CourseAppearance;
+}
+
+export interface ReadingThemeSwatch {
+  page: string;
+  canvas: string;
+  ink: string;
+  accent: string;
 }
 
 export interface ReadingEditionProfile {

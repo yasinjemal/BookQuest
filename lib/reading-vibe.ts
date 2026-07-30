@@ -1,13 +1,18 @@
 import type { Chapter } from "./extract";
-import { COURSE_APPEARANCE_TEMPLATES } from "./course-appearance";
+import { COURSE_ACCENT_HEX, COURSE_APPEARANCE_TEMPLATES } from "./course-appearance";
+import { COURSE_SURFACE_TOKENS } from "./course-themes";
 import type {
+  ReadingAtmosphereDefinition,
+  ReadingAtmosphereGroup,
   ReadingAtmosphereMode,
   ReadingEditionProfile,
+  ReadingThemeSwatch,
+  ReadingTypeface,
   ReadingUnitKind,
   ReadingVibeDefinition,
   ReadingVibeId,
 } from "./reading-types";
-import { READING_VIBE_IDS } from "./reading-types";
+import { READING_ATMOSPHERE_IDS, READING_TYPEFACES, READING_VIBE_IDS } from "./reading-types";
 
 function appearance(template: string) {
   return COURSE_APPEARANCE_TEMPLATES.find((item) => item.id === template)!.appearance;
@@ -57,6 +62,114 @@ export const READING_VIBES: Record<ReadingVibeId, ReadingVibeDefinition> = {
     appearance: appearance("science-tech"),
   },
 };
+
+/**
+ * Hand-picked reading rooms. Each one is a complete, deterministic surface +
+ * accent + type pairing — no AI call, no per-book generation, no sound.
+ */
+export const READING_ATMOSPHERES: ReadonlyArray<ReadingAtmosphereDefinition> = [
+  {
+    id: "paper",
+    name: "Paper",
+    description: "Warm parchment and bookish serif type.",
+    group: "daylight",
+    appearance: appearance("quiet-library"),
+  },
+  {
+    id: "sepia",
+    name: "Sepia",
+    description: "Classic e-reader warmth with rust detail.",
+    group: "daylight",
+    appearance: { template: "wealth-vault", worldTheme: "manuscript", typography: "literary", surface: "sepia", accent: "copper", atmosphere: "quiet", readingWidth: "focused" },
+  },
+  {
+    id: "focus",
+    name: "Clear focus",
+    description: "Plain ivory, minimal decoration, maximum legibility.",
+    group: "daylight",
+    appearance: appearance("clear-focus"),
+  },
+  {
+    id: "harbor",
+    name: "Harbor",
+    description: "Cool daylight blue for study and reference reading.",
+    group: "daylight",
+    appearance: { template: "science-tech", worldTheme: "ocean", typography: "modern", surface: "frost", accent: "cyan", atmosphere: "quiet", readingWidth: "balanced" },
+  },
+  {
+    id: "meadow",
+    name: "Meadow",
+    description: "Soft herbarium green that stays gentle over long sessions.",
+    group: "daylight",
+    appearance: { template: "growth-strategy", worldTheme: "garden", typography: "literary", surface: "herbarium", accent: "moss", atmosphere: "quiet", readingWidth: "focused" },
+  },
+  {
+    id: "blossom",
+    name: "Blossom",
+    description: "A blush morning room with expressive editorial titles.",
+    group: "daylight",
+    appearance: { template: "classic-neutral", worldTheme: "sunrise-plains", typography: "editorial", surface: "rose", accent: "rose", atmosphere: "quiet", readingWidth: "balanced" },
+  },
+  {
+    id: "ember",
+    name: "Ember",
+    description: "Warm, low-blue dark for evening reading.",
+    group: "evening",
+    appearance: { template: "wealth-vault", worldTheme: "workshop", typography: "literary", surface: "ember", accent: "amber", atmosphere: "quiet", readingWidth: "focused" },
+  },
+  {
+    id: "twilight",
+    name: "Twilight",
+    description: "Deep indigo with a violet signal for late ideas.",
+    group: "evening",
+    appearance: { template: "science-tech", worldTheme: "cosmic", typography: "modern", surface: "twilight", accent: "violet", atmosphere: "full", readingWidth: "balanced" },
+  },
+  {
+    id: "night",
+    name: "Night",
+    description: "Charcoal case room with oxblood detail.",
+    group: "night",
+    appearance: appearance("shadow-files"),
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    description: "True black with iced type — kind to OLED screens.",
+    group: "night",
+    appearance: { template: "classic-neutral", worldTheme: "city-night", typography: "modern", surface: "obsidian", accent: "ice", atmosphere: "quiet", readingWidth: "balanced" },
+  },
+  {
+    id: "deepwood",
+    name: "Deepwood",
+    description: "Evergreen dark with brushed gold, for long fiction.",
+    group: "night",
+    appearance: { template: "wealth-vault", worldTheme: "forest", typography: "editorial", surface: "evergreen", accent: "gold", atmosphere: "full", readingWidth: "focused" },
+  },
+  {
+    id: "contrast",
+    name: "High contrast",
+    description: "Pure black on white, plain type, no texture.",
+    group: "accessible",
+    appearance: { template: "classic-neutral", worldTheme: "neutral", typography: "clear", surface: "contrast", accent: "dusk", atmosphere: "quiet", readingWidth: "balanced" },
+  },
+];
+
+export const READING_ATMOSPHERE_GROUP_NAMES: Record<ReadingAtmosphereGroup, string> = {
+  daylight: "Daylight",
+  evening: "Evening",
+  night: "Night",
+  accessible: "Accessible",
+};
+
+const ATMOSPHERE_BY_ID = new Map(READING_ATMOSPHERES.map((item) => [item.id, item] as const));
+
+export function isReadingAtmosphereMode(value: unknown): value is ReadingAtmosphereMode {
+  return READING_ATMOSPHERE_IDS.includes(value as ReadingAtmosphereMode);
+}
+
+export function isReadingTypeface(value: unknown): value is ReadingTypeface {
+  return READING_TYPEFACES.includes(value as ReadingTypeface);
+}
 
 const SIGNALS: ReadonlyArray<{ vibeId: ReadingVibeId; words: readonly string[] }> = [
   { vibeId: "cosmic-margin", words: ["science", "technology", "physics", "space", "universe", "computer", "engineering", "biology", "data", "future"] },
@@ -171,9 +284,27 @@ export function parseReadingEditionProfile(value: unknown): ReadingEditionProfil
   };
 }
 
-export function readingAppearance(vibeId: ReadingVibeId, mode: ReadingAtmosphereMode) {
-  if (mode === "paper") return READING_VIBES["archive-glow"].appearance;
-  if (mode === "night") return READING_VIBES["night-ink"].appearance;
-  if (mode === "focus") return READING_VIBES["clear-day"].appearance;
-  return READING_VIBES[vibeId].appearance;
+export function readingAppearance(
+  vibeId: ReadingVibeId,
+  mode: ReadingAtmosphereMode,
+  typeface: ReadingTypeface = "auto"
+) {
+  const base = ATMOSPHERE_BY_ID.get(mode as Exclude<ReadingAtmosphereMode, "auto">)?.appearance
+    ?? READING_VIBES[vibeId].appearance;
+  return typeface === "auto" || !isReadingTypeface(typeface) ? base : { ...base, typography: typeface };
+}
+
+/** Small palette preview for the theme picker; no rendering side effects. */
+export function readingThemeSwatch(
+  vibeId: ReadingVibeId,
+  mode: ReadingAtmosphereMode
+): ReadingThemeSwatch {
+  const resolved = readingAppearance(vibeId, mode);
+  const tokens = COURSE_SURFACE_TOKENS[resolved.surface];
+  return {
+    page: tokens.page,
+    canvas: tokens.canvas,
+    ink: tokens.ink,
+    accent: COURSE_ACCENT_HEX[resolved.accent],
+  };
 }

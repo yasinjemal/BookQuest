@@ -27,12 +27,22 @@ import {
   remainingReadingMinutes,
   type ReadingDisplayBlock,
 } from "@/lib/reading-content";
-import { readingAppearance, READING_VIBES } from "@/lib/reading-vibe";
+import {
+  isReadingAtmosphereMode,
+  isReadingTypeface,
+  readingAppearance,
+  readingThemeSwatch,
+  READING_ATMOSPHERES,
+  READING_ATMOSPHERE_GROUP_NAMES,
+  READING_VIBES,
+} from "@/lib/reading-vibe";
+import { READING_ATMOSPHERE_GROUPS } from "@/lib/reading-types";
 import type {
   ReadingAtmosphereMode,
   ReadingEditionMetadata,
   ReadingProgress,
   ReadingSearchResult,
+  ReadingTypeface,
   ReadingUnit,
 } from "@/lib/reading-types";
 import styles from "./ReadingEditionReader.module.css";
@@ -50,9 +60,18 @@ type StoredSettings = {
   lineHeight?: number;
   width?: ReadingWidth;
   atmosphere?: ReadingAtmosphereMode;
+  typeface?: ReadingTypeface;
   lumen?: boolean;
   focus?: boolean;
   sightline?: SightlineMode;
+};
+
+/** "auto" keeps the tuned longform serif each theme was designed around. */
+const READER_FONT_STACKS: Record<Exclude<ReadingTypeface, "auto">, string> = {
+  editorial: "var(--font-editorial), Georgia, serif",
+  literary: "Georgia, \"Times New Roman\", serif",
+  modern: "var(--font-manrope), ui-sans-serif, system-ui, sans-serif",
+  clear: "Verdana, Arial, sans-serif",
 };
 
 function progressKey(bookId: number) {
@@ -124,6 +143,17 @@ function displayUnitTitle(title: string) {
   return title.replace(/\s+([·—])\s+/gu, " $1 ");
 }
 
+function ThemeSwatch({ vibeId, mode }: { vibeId: ReadingEditionMetadata["vibeId"]; mode: ReadingAtmosphereMode }) {
+  const swatch = readingThemeSwatch(vibeId, mode);
+  const style = {
+    "--swatch-page": swatch.page,
+    "--swatch-canvas": swatch.canvas,
+    "--swatch-ink": swatch.ink,
+    "--swatch-accent": swatch.accent,
+  } as CSSProperties;
+  return <i className={styles.themeSwatch} style={style} aria-hidden="true"><b /><em /></i>;
+}
+
 function ReadingBlock({
   block,
   index,
@@ -193,6 +223,7 @@ export default function ReadingEditionReader({
   const [questMarks, setQuestMarks] = useState<QuestMark[]>([]);
   const [questMarksReady, setQuestMarksReady] = useState(false);
   const [atmosphere, setAtmosphere] = useState<ReadingAtmosphereMode>("auto");
+  const [typeface, setTypeface] = useState<ReadingTypeface>("auto");
   const [fontSize, setFontSize] = useState(19);
   const [lineHeight, setLineHeight] = useState(1.82);
   const [width, setWidth] = useState<ReadingWidth>("balanced");
@@ -235,7 +266,8 @@ export default function ReadingEditionReader({
     if (Number.isFinite(settings.fontSize)) setFontSize(clamp(Number(settings.fontSize), 16, 25));
     if (Number.isFinite(settings.lineHeight)) setLineHeight(clamp(Number(settings.lineHeight), 1.55, 2.05));
     if (settings.width === "focused" || settings.width === "balanced" || settings.width === "wide") setWidth(settings.width);
-    if (settings.atmosphere === "auto" || settings.atmosphere === "paper" || settings.atmosphere === "night" || settings.atmosphere === "focus") setAtmosphere(settings.atmosphere);
+    if (isReadingAtmosphereMode(settings.atmosphere)) setAtmosphere(settings.atmosphere);
+    if (isReadingTypeface(settings.typeface)) setTypeface(settings.typeface);
     if (typeof settings.lumen === "boolean") setLumenMode(settings.lumen);
     if (typeof settings.focus === "boolean") setFocusMode(settings.focus);
     if (isSightlineMode(settings.sightline)) setSightline(settings.sightline);
@@ -244,8 +276,8 @@ export default function ReadingEditionReader({
 
   useEffect(() => {
     if (!settingsReady) return;
-    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
-  }, [atmosphere, focusMode, fontSize, lineHeight, lumenMode, settingsReady, sightline, width]);
+    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, typeface, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
+  }, [atmosphere, focusMode, fontSize, lineHeight, lumenMode, settingsReady, sightline, typeface, width]);
 
   useEffect(() => {
     setQuestMarks(sanitizeQuestMarks(readStoredJson<unknown>(questMarksKey(bookId), [])));
@@ -662,8 +694,9 @@ export default function ReadingEditionReader({
   if (loading) return <main className={styles.loadingPage} aria-label="Opening Reading Edition"><p role="status" className="screen-reader-text">Opening Reading Edition…</p><div className="skeleton" /><div className="skeleton" /></main>;
   if (!book || !unit) return <main className={styles.messagePage}><AppIcon name="library" /><h1 className="display">We could not open this book.</h1><p role="alert">{error || "The Reading Edition returned no content."}</p><div><button type="button" onClick={() => void load()} className="btn-primary">Try again</button><Link href={preview?.backHref ?? "/books"} className="quiet-button">Return to {preview?.backLabel ?? "Reading Room"}</Link></div></main>;
 
-  const appearance = readingAppearance(book.vibeId, atmosphere);
-  const vibe = READING_VIBES[atmosphere === "auto" ? book.vibeId : atmosphere === "night" ? "night-ink" : atmosphere === "focus" ? "clear-day" : "archive-glow"];
+  const appearance = readingAppearance(book.vibeId, atmosphere, typeface);
+  const activeTheme = READING_ATMOSPHERES.find((theme) => theme.id === atmosphere);
+  const roomName = activeTheme?.name ?? READING_VIBES[book.vibeId].name;
   const visibleProgress = progress?.overallProgress ?? 0;
   const unitProgress = progress?.unitIndex === unitIndex ? progress.unitProgress : 0;
   const chapterMinutesLeft = remainingReadingMinutes(blocks, activeBlockIndex);
@@ -673,6 +706,7 @@ export default function ReadingEditionReader({
     "--reader-font-size": `${fontSize}px`,
     "--reader-line-height": lineHeight,
     "--reader-measure": width === "focused" ? "36rem" : width === "wide" ? "50rem" : "43rem",
+    ...(typeface === "auto" ? {} : { "--reader-longform": READER_FONT_STACKS[typeface] }),
   } as CSSProperties;
   const dialStyle = { "--dial-progress": `${unitProgress * 3.6}deg` } as CSSProperties;
   const sightlineStyle = { "--sightline-height": `${Math.round(fontSize * lineHeight * 3 + 18)}px` } as CSSProperties;
@@ -680,7 +714,7 @@ export default function ReadingEditionReader({
 
   return <CourseAppearanceFrame appearance={appearance} className={`${styles.themeFrame} ${lumenMode ? styles.lumenMode : ""} ${focusMode ? styles.focusMode : ""} ${voyageSession ? styles.voyageMode : ""} ${sightline === "passage" ? styles.passageSightlineMode : ""}`}>
     <div ref={shellRef} className={styles.shell}>
-      {lumenMode && <LumenField seed={`${book.id}:${book.title}:${unitIndex}`} progress={visibleProgress} signal={activeBlock?.signal ?? .5} enabled />}
+      {lumenMode && <LumenField seed={`${book.id}:${book.title}:${unitIndex}`} progress={visibleProgress} signal={activeBlock?.signal ?? .5} enabled intensity={appearance.surface === "contrast" ? "quiet" : "normal"} />}
       {sightline === "horizon" && !showCover && <div className={styles.sightlineHorizon} style={sightlineStyle} aria-hidden="true"><span /></div>}
       <header ref={topbarRef} className={styles.topbar}>
         <div className={styles.topbarInner}>
@@ -701,7 +735,7 @@ export default function ReadingEditionReader({
           <div className={styles.coverCopy}>
             <p>BookQuest · Lumen Edition</p>
             <h1 className="display">{book.title}</h1>
-            <p className={styles.vibeNote}>{vibe.name} · Lumen keeps a gentle light on the passage you are reading. It uses no model calls or AI credits.</p>
+            <p className={styles.vibeNote}>{roomName} · Lumen keeps a gentle light on the passage you are reading. It uses no model calls or AI credits.</p>
             <dl className={styles.coverStats}>
               <div><dt>Full text</dt><dd>{book.wordCount.toLocaleString()} words</dd></div>
               <div><dt>Reading time</dt><dd>About {book.estimatedMinutes} min</dd></div>
@@ -817,7 +851,29 @@ export default function ReadingEditionReader({
         <div className={styles.settingsBody}>
           <fieldset><legend>Living page</legend><label className={styles.lumenToggle}><input type="checkbox" checked={lumenMode} onChange={(event) => setLumenMode(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Lumen reading light</strong><small>Follows your active passage and evolves with progress. No AI, sound, or rewritten text.</small></label><small>Keyboard shortcut: Alt + L. Reduced-motion preferences are respected automatically.</small></fieldset>
           {!preview && <fieldset><legend>Book cover</legend><div className={styles.coverSettingPreview} aria-label="Current book cover preview"><CourseWorld seed={`${book.id}:${book.title}:settings`} theme={appearance.worldTheme} title={book.title} progress={visibleProgress} className={styles.world} /><ArtifactCoverImage kind="book" artifactId={book.id} contentHash={book.coverHash} variant="book" /></div><CoverImageEditor kind="book" artifactId={book.id} title={book.title} coverHash={book.coverHash} compact onChanged={(coverHash) => setBook((current) => current ? { ...current, coverHash } : current)} /></fieldset>}
-          <fieldset><legend>Atmosphere</legend><div className={styles.modeGrid}>{(["auto", "paper", "night", "focus"] as const).map((mode) => <label key={mode}><input type="radio" name="reading-atmosphere" value={mode} checked={atmosphere === mode} onChange={() => setAtmosphere(mode)} /><span>{mode === "auto" ? `Auto · ${READING_VIBES[book.vibeId].name}` : mode === "paper" ? "Paper" : mode === "night" ? "Night" : "Clear focus"}</span></label>)}</div><small>Auto uses deterministic source signals. It never calls an AI model.</small></fieldset>
+          <fieldset><legend>Reading theme</legend>
+            <div className={styles.themeGrid}>
+              <label className={styles.themeCard}>
+                <input type="radio" name="reading-atmosphere" value="auto" checked={atmosphere === "auto"} onChange={() => setAtmosphere("auto")} />
+                <span><ThemeSwatch vibeId={book.vibeId} mode="auto" /><strong>Auto · {READING_VIBES[book.vibeId].name}</strong><small>{READING_VIBES[book.vibeId].description}</small></span>
+              </label>
+            </div>
+            {READING_ATMOSPHERE_GROUPS.map((group) => <div key={group} className={styles.themeGroup}>
+              <p>{READING_ATMOSPHERE_GROUP_NAMES[group]}</p>
+              <div className={styles.themeGrid}>{READING_ATMOSPHERES.filter((theme) => theme.group === group).map((theme) => <label key={theme.id} className={styles.themeCard}>
+                <input type="radio" name="reading-atmosphere" value={theme.id} checked={atmosphere === theme.id} onChange={() => setAtmosphere(theme.id)} />
+                <span><ThemeSwatch vibeId={book.vibeId} mode={theme.id} /><strong>{theme.name}</strong><small>{theme.description}</small></span>
+              </label>)}</div>
+            </div>)}
+            <small>Every theme is a fixed local palette. Auto uses deterministic source signals and never calls an AI model.</small>
+          </fieldset>
+          <fieldset><legend>Type style</legend><div className={styles.modeGrid}>{([
+            ["auto", "Theme default"],
+            ["editorial", "Editorial"],
+            ["literary", "Literary"],
+            ["modern", "Modern"],
+            ["clear", "Clear"],
+          ] as const).map(([option, name]) => <label key={option}><input type="radio" name="reading-typeface" value={option} checked={typeface === option} onChange={() => setTypeface(option)} /><span data-reading-typeface={option}>{name}</span></label>)}</div><small>Sets the typeface of the book text itself. Clear uses a wide sans-serif that many readers with dyslexia prefer.</small></fieldset>
           <fieldset><legend>Text size</legend><div className={styles.stepper}><button type="button" onClick={() => setFontSize((value) => clamp(value - 1, 16, 25))} disabled={fontSize <= 16} aria-label="Decrease text size">A−</button><span>{fontSize}px</span><button type="button" onClick={() => setFontSize((value) => clamp(value + 1, 16, 25))} disabled={fontSize >= 25} aria-label="Increase text size">A+</button></div></fieldset>
           <fieldset><legend>Line spacing</legend><div className={styles.stepper}><button type="button" onClick={() => setLineHeight((value) => clamp(Number((value - 0.08).toFixed(2)), 1.55, 2.05))} disabled={lineHeight <= 1.55} aria-label="Decrease line spacing">−</button><span>{lineHeight.toFixed(2)}</span><button type="button" onClick={() => setLineHeight((value) => clamp(Number((value + 0.08).toFixed(2)), 1.55, 2.05))} disabled={lineHeight >= 2.05} aria-label="Increase line spacing">+</button></div></fieldset>
           <fieldset><legend>Reading width</legend><div className={styles.modeGrid}>{(["focused", "balanced", "wide"] as const).map((option) => <label key={option}><input type="radio" name="reading-width" value={option} checked={width === option} onChange={() => setWidth(option)} /><span>{option[0].toUpperCase() + option.slice(1)}</span></label>)}</div></fieldset>
