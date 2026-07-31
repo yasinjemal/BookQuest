@@ -36,6 +36,20 @@ import {
   type VoyageGoal,
 } from "@/lib/long-reading";
 import {
+  codexAtEnd,
+  codexAtStart,
+  codexClampPage,
+  codexFolioLabel,
+  codexOffset,
+  codexPageCount,
+  codexPageForProgress,
+  codexPageOfOffset,
+  codexPageWidth,
+  codexSpread,
+  codexUnitProgress,
+  type CodexLayout,
+} from "@/lib/codex";
+import {
   parseReadingDisplayBlocks,
   readingBookProgress,
   readingUnitProgress,
@@ -56,6 +70,7 @@ import { READING_ATMOSPHERE_GROUPS } from "@/lib/reading-types";
 import type {
   ReadingAtmosphereMode,
   ReadingEditionMetadata,
+  ReadingForm,
   ReadingProgress,
   ReadingSearchResult,
   ReadingTypeface,
@@ -77,6 +92,7 @@ type StoredSettings = {
   width?: ReadingWidth;
   atmosphere?: ReadingAtmosphereMode;
   typeface?: ReadingTypeface;
+  form?: ReadingForm;
   patina?: boolean;
   lumen?: boolean;
   focus?: boolean;
@@ -245,6 +261,9 @@ export default function ReadingEditionReader({
   const [questMarksReady, setQuestMarksReady] = useState(false);
   const [atmosphere, setAtmosphere] = useState<ReadingAtmosphereMode>("auto");
   const [typeface, setTypeface] = useState<ReadingTypeface>("auto");
+  const [form, setForm] = useState<ReadingForm>("flow");
+  const [codexPage, setCodexPage] = useState(0);
+  const [codexLayout, setCodexLayout] = useState<CodexLayout>({ spread: 1, pageWidth: 0, gutter: 0, pages: 1 });
   const [patinaEnabled, setPatinaEnabled] = useState(true);
   const [patina, setPatina] = useState<PatinaLedger | null>(null);
   const [fontSize, setFontSize] = useState(19);
@@ -260,6 +279,12 @@ export default function ReadingEditionReader({
   const [atlasOpen, setAtlasOpen] = useState(false);
   const [readerAnnouncement, setReaderAnnouncement] = useState("");
   const [deleteError, setDeleteError] = useState("");
+  const codexViewportRef = useRef<HTMLDivElement>(null);
+  const codexLeavesRef = useRef<HTMLDivElement>(null);
+  const codexPageRef = useRef(0);
+  const codexLayoutRef = useRef<CodexLayout>({ spread: 1, pageWidth: 0, gutter: 0, pages: 1 });
+  const codexSwipeStart = useRef<{ x: number; y: number } | null>(null);
+  const previousForm = useRef<ReadingForm | null>(null);
   const patinaRef = useRef<PatinaLedger | null>(null);
   const patinaDirty = useRef(false);
   const patinaSittingMilliseconds = useRef(0);
@@ -295,6 +320,7 @@ export default function ReadingEditionReader({
     if (settings.width === "focused" || settings.width === "balanced" || settings.width === "wide") setWidth(settings.width);
     if (isReadingAtmosphereMode(settings.atmosphere)) setAtmosphere(settings.atmosphere);
     if (isReadingTypeface(settings.typeface)) setTypeface(settings.typeface);
+    if (settings.form === "flow" || settings.form === "codex") setForm(settings.form);
     if (typeof settings.patina === "boolean") setPatinaEnabled(settings.patina);
     if (typeof settings.lumen === "boolean") setLumenMode(settings.lumen);
     if (typeof settings.focus === "boolean") setFocusMode(settings.focus);
@@ -304,8 +330,8 @@ export default function ReadingEditionReader({
 
   useEffect(() => {
     if (!settingsReady) return;
-    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, typeface, patina: patinaEnabled, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
-  }, [atmosphere, focusMode, fontSize, lineHeight, lumenMode, patinaEnabled, settingsReady, sightline, typeface, width]);
+    writeStoredJson(settingsKey(), { fontSize, lineHeight, width, atmosphere, typeface, form, patina: patinaEnabled, lumen: lumenMode, focus: focusMode, sightline } satisfies StoredSettings);
+  }, [atmosphere, focusMode, form, fontSize, lineHeight, lumenMode, patinaEnabled, settingsReady, sightline, typeface, width]);
 
   useEffect(() => {
     setQuestMarks(sanitizeQuestMarks(readStoredJson<unknown>(questMarksKey(bookId), [])));
@@ -504,8 +530,23 @@ export default function ReadingEditionReader({
 
   useEffect(() => { void load(); }, [load]);
 
+  const codex = form === "codex";
+
+  /** Changing form re-anchors to the passage in hand, in either direction. */
   useEffect(() => {
-    if (!book || !unit || showCover) return;
+    if (previousForm.current === null || previousForm.current === form) {
+      previousForm.current = form;
+      return;
+    }
+    previousForm.current = form;
+    pendingPassageRestore.current = progressRef.current?.passageId ?? null;
+    pendingRestore.current = progressRef.current?.unitProgress ?? 0;
+    setPositionReady(false);
+    setNavigationToken((current) => current + 1);
+  }, [form]);
+
+  useEffect(() => {
+    if (!book || !unit || showCover || codex) return;
     let secondFrame: number | null = null;
     const firstFrame = requestAnimationFrame(() => {
       secondFrame = requestAnimationFrame(() => {
@@ -558,11 +599,11 @@ export default function ReadingEditionReader({
       cancelAnimationFrame(firstFrame);
       if (secondFrame !== null) cancelAnimationFrame(secondFrame);
     };
-  }, [blocks, book, navigationToken, showCover, unit]);
+  }, [blocks, book, codex, navigationToken, showCover, unit]);
 
   useEffect(() => {
     const article = articleRef.current;
-    if (!article || showCover || blocks.length === 0) return;
+    if (!article || showCover || codex || blocks.length === 0) return;
     if (typeof IntersectionObserver === "undefined") return;
     const targets = Array.from(article.querySelectorAll<HTMLElement>("[data-reading-passage]"));
     const visible = new Map<Element, IntersectionObserverEntry>();
@@ -584,10 +625,10 @@ export default function ReadingEditionReader({
     }, { rootMargin: "-24% 0px -50%", threshold: [0, .01, .25, .6] });
     targets.forEach((target) => observer.observe(target));
     return () => observer.disconnect();
-  }, [blocks, showCover]);
+  }, [blocks, codex, showCover]);
 
   useEffect(() => {
-    if (!book || !unit || showCover || !positionReady) return;
+    if (!book || !unit || showCover || codex || !positionReady) return;
     const measure = () => {
       const article = articleRef.current;
       if (!article) return;
@@ -650,7 +691,128 @@ export default function ReadingEditionReader({
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
     };
-  }, [blocks, book, focusMode, fontSize, lineHeight, positionReady, showCover, syncProgress, unit, unitIndex, width]);
+  }, [blocks, book, codex, focusMode, fontSize, lineHeight, positionReady, showCover, syncProgress, unit, unitIndex, width]);
+
+  /**
+   * Codex pagination. The flow is measured after layout, turned into a page
+   * count, and the reader's place is re-anchored to the passage they were on,
+   * so changing type size re-sets the book without losing the line.
+   */
+  const paginateCodex = useCallback((restore?: { passageId?: string | null; unitProgress?: number }) => {
+    const viewport = codexViewportRef.current;
+    const leaves = codexLeavesRef.current;
+    if (!viewport || !leaves) return;
+    const viewportStyle = getComputedStyle(viewport);
+    const available = Math.max(
+      1,
+      viewport.clientWidth
+        - (Number.parseFloat(viewportStyle.paddingLeft) || 0)
+        - (Number.parseFloat(viewportStyle.paddingRight) || 0)
+    );
+    const spread = codexSpread(available);
+    const gutter = spread === 2 ? clamp(Math.round(available * .055), 32, 72) : 0;
+    const pageWidth = codexPageWidth(available, gutter, spread);
+    viewport.style.setProperty("--codex-page-width", `${pageWidth}px`);
+    viewport.style.setProperty("--codex-gutter", `${gutter}px`);
+    // Snap the text block to whole lines, so a leaf never ends on a sliced one.
+    const openHeight = Math.max(
+      1,
+      viewport.clientHeight
+        - (Number.parseFloat(viewportStyle.paddingTop) || 0)
+        - (Number.parseFloat(viewportStyle.paddingBottom) || 0)
+    );
+    const lineHeightPixels = Math.max(1, fontSize * lineHeight);
+    leaves.style.height = `${Math.max(lineHeightPixels, Math.floor(openHeight / lineHeightPixels) * lineHeightPixels)}px`;
+    const pages = codexPageCount(leaves.scrollWidth, pageWidth, gutter);
+    const leavesLeft = leaves.getBoundingClientRect().left;
+    const anchorId = restore ? restore.passageId : blocks[activeBlockRef.current]?.id ?? null;
+    const anchor = anchorId ? document.getElementById(anchorId) : null;
+    const target = anchor && leaves.contains(anchor)
+      ? codexPageOfOffset(anchor.getBoundingClientRect().left - leavesLeft, pageWidth, gutter)
+      : restore
+        ? codexPageForProgress(restore.unitProgress ?? 0, pages, spread)
+        : codexPageRef.current;
+    const page = codexClampPage(target, pages, spread);
+    const layout: CodexLayout = { spread, pageWidth, gutter, pages };
+    codexPageRef.current = page;
+    codexLayoutRef.current = layout;
+    setCodexPage(page);
+    setCodexLayout(layout);
+  }, [blocks, fontSize, lineHeight]);
+
+  /** Maps the visible spread back onto the passage model the rest of the reader speaks. */
+  const syncCodexPosition = useCallback((page: number, layout: CodexLayout) => {
+    const leaves = codexLeavesRef.current;
+    if (!leaves || !book) return;
+    const leavesLeft = leaves.getBoundingClientRect().left;
+    const passages = Array.from(leaves.querySelectorAll<HTMLElement>("[data-reading-passage]"));
+    let index = activeBlockRef.current;
+    for (const passage of passages) {
+      const leaf = codexPageOfOffset(passage.getBoundingClientRect().left - leavesLeft, layout.pageWidth, layout.gutter);
+      if (leaf >= page && leaf < page + layout.spread) {
+        index = Number(passage.dataset.readingPassage) || 0;
+        break;
+      }
+    }
+    if (index !== activeBlockRef.current) {
+      activeBlockRef.current = index;
+      setActiveBlockIndex(index);
+    }
+    const nextUnitProgress = codexUnitProgress(page, layout.pages, layout.spread);
+    const next: ReadingProgress = {
+      unitIndex,
+      unitProgress: nextUnitProgress,
+      overallProgress: readingBookProgress(book.outline, unitIndex, nextUnitProgress),
+      updatedAt: new Date().toISOString(),
+      passageId: blocks[index]?.id,
+    };
+    progressRef.current = next;
+    setProgress(next);
+    shellRef.current?.style.setProperty("--reader-progress", String(next.overallProgress));
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => syncProgress(next), 2500);
+  }, [blocks, book, syncProgress, unitIndex]);
+
+  useEffect(() => {
+    if (!codex || showCover || !unit) return;
+    const viewport = codexViewportRef.current;
+    if (!viewport) return;
+    const restore = { passageId: pendingPassageRestore.current, unitProgress: pendingRestore.current };
+    const frame = requestAnimationFrame(() => {
+      paginateCodex(restore);
+      pendingRestore.current = 0;
+      pendingPassageRestore.current = null;
+      if (pendingHeadingFocus.current && book) {
+        unitHeadingRef.current?.focus({ preventScroll: true });
+        setReaderAnnouncement(`Opened ${unitLabel(book, unit.index)}: ${unit.title}`);
+        pendingHeadingFocus.current = false;
+      }
+      setPositionReady(true);
+      syncCodexPosition(codexPageRef.current, codexLayoutRef.current);
+    });
+    // Focus landing in a clipped leaf would scroll the box and desync the turn.
+    const holdPosition = () => {
+      if (viewport.scrollLeft !== 0) viewport.scrollLeft = 0;
+      if (viewport.scrollTop !== 0) viewport.scrollTop = 0;
+    };
+    viewport.addEventListener("scroll", holdPosition, { passive: true });
+    if (typeof ResizeObserver === "undefined") return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("scroll", holdPosition);
+    };
+    let settle: number | null = null;
+    const observer = new ResizeObserver(() => {
+      if (settle !== null) window.clearTimeout(settle);
+      settle = window.setTimeout(() => paginateCodex(), 120);
+    });
+    observer.observe(viewport);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (settle !== null) window.clearTimeout(settle);
+      viewport.removeEventListener("scroll", holdPosition);
+      observer.disconnect();
+    };
+  }, [blocks, book, codex, fontSize, lineHeight, navigationToken, paginateCodex, showCover, syncCodexPosition, typeface, unit, width]);
 
   useEffect(() => {
     const flush = () => {
@@ -722,6 +884,27 @@ export default function ReadingEditionReader({
     void openUnit(nextIndex, restoreAt, passageId);
   }, [book, openUnit, syncProgress, unitIndex]);
 
+  /** A turn past either edge of a chapter carries on into the next one. */
+  const turnCodex = useCallback((direction: 1 | -1) => {
+    if (!book) return;
+    const layout = codexLayoutRef.current;
+    const current = codexPageRef.current;
+    const requested = current + direction * layout.spread;
+    if (requested < 0) {
+      if (unitIndex > 0) moveTo(unitIndex - 1, false, 100);
+      return;
+    }
+    const page = codexClampPage(requested, layout.pages, layout.spread);
+    if (page === current) {
+      if (direction === 1 && unitIndex < book.sourceChapterCount - 1) moveTo(unitIndex + 1, true);
+      return;
+    }
+    codexPageRef.current = page;
+    setCodexPage(page);
+    syncCodexPosition(page, layout);
+    setReaderAnnouncement(codexFolioLabel(page, layout.pages, layout.spread));
+  }, [book, moveTo, syncCodexPosition, unitIndex]);
+
   const finishReading = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -771,11 +954,23 @@ export default function ReadingEditionReader({
       if (event.altKey && event.key.toLowerCase() === "l") {
         event.preventDefault();
         setLumenMode((current) => !current);
+        return;
       }
+      if (event.altKey && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        setForm((current) => current === "codex" ? "flow" : "codex");
+        return;
+      }
+      if (!codex || showCover) return;
+      const forward = event.key === "ArrowRight" || event.key === "PageDown" || (event.key === " " && !event.shiftKey);
+      const back = event.key === "ArrowLeft" || event.key === "PageUp" || (event.key === " " && event.shiftKey);
+      if (!forward && !back) return;
+      event.preventDefault();
+      turnCodex(forward ? 1 : -1);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [codex, showCover, turnCodex]);
 
   function rebindCopy() {
     if (!book || !confirm(`Rebind “${book.title}”? Its wear and the record behind it are cleared. This cannot be undone.`)) return;
@@ -829,7 +1024,27 @@ export default function ReadingEditionReader({
     ? patinaCopyHistory(patinaMarks, { unitKind: book.unitKind, questMarkCount: questMarks.length })
     : [];
 
-  return <CourseAppearanceFrame appearance={appearance} className={`${styles.themeFrame} ${lumenMode ? styles.lumenMode : ""} ${focusMode ? styles.focusMode : ""} ${voyageSession ? styles.voyageMode : ""} ${sightline === "passage" ? styles.passageSightlineMode : ""}`}>
+  const codexActive = codex && !showCover;
+  const codexStyle = { "--codex-offset": codexOffset(codexPage, codexLayout.pageWidth, codexLayout.gutter) } as CSSProperties;
+  const codexOpenStyle = {
+    "--codex-page-width": `${codexLayout.pageWidth}px`,
+    "--codex-gutter": `${codexLayout.gutter}px`,
+  } as CSSProperties;
+  const codexOnFirstPage = codexAtStart(codexPage) && unitIndex === 0;
+  const codexOnLastPage = codexAtEnd(codexPage, codexLayout.pages, codexLayout.spread)
+    && unitIndex >= book.sourceChapterCount - 1;
+  const unitOpening = <header className={`${styles.unitHeader} ${book.unitKind === "page" ? styles.pageHeader : ""}`}>
+    <div className={styles.chapterScene}><CourseWorld seed={`${book.id}:${unitIndex}:${unit.title}`} theme={appearance.worldTheme} title={unit.title} progress={unitProgress} mood="dusk" className={styles.world} /></div>
+    <span className={styles.chapterNumber} aria-hidden="true">{String(unitIndex + 1).padStart(2, "0")}</span>
+    <div className={styles.unitHeaderCopy}>
+      <p>{unitLabel(book, unitIndex)}</p>
+      <h1 ref={unitHeadingRef} id={`reading-unit-${book.id}-${unitIndex}`} className="display" tabIndex={-1}>{displayUnitTitle(unit.title)}</h1>
+      <div className={styles.chapterMeta}><span>{unit.wordCount.toLocaleString()} words</span><span>{timeLeftLabel(chapterMinutesLeft)}</span><span>{bookMinutesLeft > 0 ? `${bookMinutesLeft} min in book` : "Book complete"}</span></div>
+    </div>
+  </header>;
+  const unitProse = <div className={styles.prose}>{blocks.map((block, index) => <ReadingBlock key={block.id} block={block} index={index} active={index === activeBlockIndex} nearby={Math.abs(index - activeBlockIndex) === 1} />)}</div>;
+
+  return <CourseAppearanceFrame appearance={appearance} className={`${styles.themeFrame} ${lumenMode ? styles.lumenMode : ""} ${focusMode ? styles.focusMode : ""} ${voyageSession ? styles.voyageMode : ""} ${sightline === "passage" ? styles.passageSightlineMode : ""} ${codexActive ? styles.codexMode : ""}`}>
     <div ref={shellRef} className={styles.shell}>
       {lumenMode && <LumenField seed={`${book.id}:${book.title}:${unitIndex}`} progress={visibleProgress} signal={activeBlock?.signal ?? .5} enabled intensity={appearance.surface === "contrast" ? "quiet" : "normal"} />}
       {sightline === "horizon" && !showCover && <div className={styles.sightlineHorizon} style={sightlineStyle} aria-hidden="true"><span /></div>}
@@ -872,16 +1087,43 @@ export default function ReadingEditionReader({
         <main className={styles.readingColumn}>
           {error && <p role="alert" className={styles.inlineError}>{error} <button type="button" onClick={() => void openUnit(unitIndex, progress?.unitProgress ?? 0, progress?.passageId)}>Try again</button></p>}
           <article ref={articleRef} className={`${styles.readingPaper} ${unitLoading ? styles.unitLoading : ""}`} style={articleStyle} aria-busy={unitLoading} aria-labelledby={`reading-unit-${book.id}-${unitIndex}`}>
-            <header className={`${styles.unitHeader} ${book.unitKind === "page" ? styles.pageHeader : ""}`}>
-              <div className={styles.chapterScene}><CourseWorld seed={`${book.id}:${unitIndex}:${unit.title}`} theme={appearance.worldTheme} title={unit.title} progress={unitProgress} mood="dusk" className={styles.world} /></div>
-              <span className={styles.chapterNumber} aria-hidden="true">{String(unitIndex + 1).padStart(2, "0")}</span>
-              <div className={styles.unitHeaderCopy}>
-                <p>{unitLabel(book, unitIndex)}</p>
-                <h1 ref={unitHeadingRef} id={`reading-unit-${book.id}-${unitIndex}`} className="display" tabIndex={-1}>{displayUnitTitle(unit.title)}</h1>
-                <div className={styles.chapterMeta}><span>{unit.wordCount.toLocaleString()} words</span><span>{timeLeftLabel(chapterMinutesLeft)}</span><span>{bookMinutesLeft > 0 ? `${bookMinutesLeft} min in book` : "Book complete"}</span></div>
+            {codexActive ? <div className={styles.codexBook}>
+              <div className={styles.codexHead} aria-hidden="true"><span>{book.title}</span><span>{displayUnitTitle(unit.title)}</span></div>
+              <div
+                ref={codexViewportRef}
+                className={styles.codexViewport}
+                style={codexOpenStyle}
+                onPointerDown={(event) => { codexSwipeStart.current = { x: event.clientX, y: event.clientY }; }}
+                onPointerUp={(event) => {
+                  const start = codexSwipeStart.current;
+                  codexSwipeStart.current = null;
+                  if (!start) return;
+                  const deltaX = event.clientX - start.x;
+                  if (Math.abs(deltaX) < 48 || Math.abs(event.clientY - start.y) > Math.abs(deltaX)) return;
+                  turnCodex(deltaX < 0 ? 1 : -1);
+                }}
+              >
+                <button type="button" className={styles.codexTurnZone} onClick={() => turnCodex(-1)} disabled={codexOnFirstPage} aria-label="Previous page" />
+                <div ref={codexLeavesRef} className={styles.codexLeaves} style={codexStyle}>
+                  {unitOpening}
+                  {unitProse}
+                </div>
+                <button type="button" className={styles.codexTurnZone} onClick={() => turnCodex(1)} disabled={codexOnLastPage} aria-label="Next page" />
+                {codexLayout.spread === 2 && <span className={styles.codexGutter} aria-hidden="true" />}
               </div>
-            </header>
-            <div className={styles.prose}>{blocks.map((block, index) => <ReadingBlock key={block.id} block={block} index={index} active={index === activeBlockIndex} nearby={Math.abs(index - activeBlockIndex) === 1} />)}</div>
+              <div className={styles.codexFolios}>
+                <button type="button" onClick={() => turnCodex(-1)} disabled={codexOnFirstPage} aria-label="Previous page"><span aria-hidden="true">‹</span></button>
+                <p>
+                  {codexFolioLabel(codexPage, codexLayout.pages, codexLayout.spread)}
+                  {codexAtEnd(codexPage, codexLayout.pages, codexLayout.spread) && unit.nextTitle
+                    ? <span className={styles.codexCatchword}>Turn for {unit.nextTitle}</span>
+                    : null}
+                </p>
+                <button type="button" onClick={() => turnCodex(1)} disabled={codexOnLastPage} aria-label="Next page"><span aria-hidden="true">›</span></button>
+              </div>
+            </div> : null}
+            {codexActive ? null : unitOpening}
+            {codexActive ? null : unitProse}
             <footer className={styles.unitFooter}>
               {unitIndex > 0 ? <button type="button" onClick={() => moveTo(unitIndex - 1)}><span>Previous</span><strong>{unit.previousTitle}</strong></button> : <span />}
               {unitIndex < book.sourceChapterCount - 1 ? <button type="button" onClick={() => moveTo(unitIndex + 1, true)}><span>Next</span><strong>{unit.nextTitle}</strong></button> : <Link href={preview?.backHref ?? "/books"} onClick={finishReading}><span>Finished</span><strong>{preview ? "Return to demo gallery" : "Return to your shelf"}</strong></Link>}
@@ -967,6 +1209,10 @@ export default function ReadingEditionReader({
       <dialog ref={appearanceDialog} className={styles.dialog} aria-labelledby={`reading-vibe-${book.id}`}>
         <header><div><p>Make the room yours</p><h2 id={`reading-vibe-${book.id}`} className="display">Reading vibe</h2></div><button type="button" onClick={() => appearanceDialog.current?.close()} aria-label="Close reading appearance">×</button></header>
         <div className={styles.settingsBody}>
+          <fieldset><legend>Reading form</legend><div className={styles.modeGrid}>{([
+            ["flow", "Flowing page", "One continuous column you scroll."],
+            ["codex", "Bound pages", "Real pages you turn. No scrollbar."],
+          ] as const).map(([option, name, description]) => <label key={option} className={styles.formOption}><input type="radio" name="reading-form" value={option} checked={form === option} onChange={() => setForm(option)} /><span><strong>{name}</strong><small>{description}</small></span></label>)}</div><small>Alt + P switches form. Bound pages keeps your place, your type size, and your theme.</small></fieldset>
           <fieldset><legend>Living page</legend>
             <label className={styles.lumenToggle}><input type="checkbox" checked={lumenMode} onChange={(event) => setLumenMode(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Lumen reading light</strong><small>Follows your active passage and evolves with progress. No AI, sound, or rewritten text.</small></label>
             <label className={`${styles.lumenToggle} ${styles.stackedToggle}`}><input type="checkbox" checked={patinaEnabled} onChange={(event) => setPatinaEnabled(event.target.checked)} /><span aria-hidden="true"><i /></span><strong>Patina</strong><small>This copy shows its reading: the fore-edge darkens where you linger, the spine creases where you stop. Turning this off hides the wear without clearing it.</small></label>

@@ -39,6 +39,8 @@ export type ReadingUnitKind = "page" | "chapter" | "section";
 export type ReadingAtmosphereMode = (typeof READING_ATMOSPHERE_IDS)[number];
 export type ReadingAtmosphereGroup = (typeof READING_ATMOSPHERE_GROUPS)[number];
 export type ReadingTypeface = "auto" | CourseTypography;
+/** "flow" is the scrolling page; "codex" is the bound, paged form. */
+export type ReadingForm = "flow" | "codex";
 
 export interface ReadingVibeDefinition {
   id: ReadingVibeId;

@@ -82,8 +82,12 @@ describe("Reading Room product contract", () => {
     expect(reader).toContain("sightline");
     expect(reader).toMatch(/lumenMode\s*&&\s*<LumenField/);
     expect(reader).not.toContain('id="main-content"');
-    expect(reader).not.toContain('event.key === "ArrowLeft"');
-    expect(reader).not.toContain('event.key === "ArrowRight"');
+    // The flowing page leaves arrow keys to the browser; only the bound form
+    // turns on them, behind the codex guard.
+    const keyHandler = reader.slice(reader.indexOf("const onKeyDown"), reader.indexOf('window.addEventListener("keydown"'));
+    expect(keyHandler).toContain("if (!codex || showCover) return;");
+    expect(keyHandler.indexOf("if (!codex || showCover) return;"))
+      .toBeLessThan(keyHandler.indexOf('event.key === "ArrowRight"'));
     expect(contentModel).toContain("stableReadingHash");
     expect(contentModel).toContain("boundedProseBlocks");
     expect(contentModel).toContain("readingUnitProgress");
@@ -96,6 +100,36 @@ describe("Reading Room product contract", () => {
     expect(readerStyles).toContain("prefers-reduced-motion");
     expect(readerStyles).toContain("forced-colors");
     expect(publicDemo).toContain("Lumen Living Reader Demo");
+  });
+
+  it("ships the bound-page form as a real codex, not a styled scroll", () => {
+    const reader = source("components/ReadingEditionReader.tsx");
+    const readerStyles = source("components/ReadingEditionReader.module.css");
+    const geometry = source("lib/codex.ts");
+
+    // Pagination is column-flow measured after layout, not an estimate.
+    expect(readerStyles).toContain("column-fill: auto");
+    expect(readerStyles).toContain("column-width: var(--codex-page-width");
+    expect(reader).toContain("leaves.scrollWidth");
+    expect(reader).toContain("codexPageCount");
+    expect(geometry).toContain("codexClampPage");
+
+    // A book has running heads, folios, and facing pages.
+    expect(readerStyles).toContain(".codexHead");
+    expect(readerStyles).toContain(".codexFolios");
+    expect(readerStyles).toContain(".codexGutter");
+    expect(reader).toContain("codexFolioLabel");
+
+    // Turning must stay reachable without a pointer, and announced.
+    expect(reader).toContain('aria-label="Next page"');
+    expect(reader).toContain('aria-label="Previous page"');
+    expect(reader).toMatch(/setReaderAnnouncement\(codexFolioLabel/);
+
+    // The window itself never scrolls in this form.
+    expect(readerStyles).toMatch(/\.codexMode[^{]*\{[^}]*overflow: hidden/);
+    // Wear, theme, and type size still apply: the form is not a separate reader.
+    expect(reader).toContain("--reader-longform");
+    expect(reader).toMatch(/codexOffset\(codexPage/);
   });
 
   it("offers full-book creation with explicit zero-AI copy and a book destination", () => {

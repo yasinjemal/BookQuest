@@ -188,6 +188,167 @@
 }
 .unitLoading { opacity: .48; }
 
+/*
+ * Codex — the bound-page form. The window never scrolls: text is flowed into
+ * fixed-height columns one leaf wide, and turning translates the flow sideways.
+ */
+.codexMode,
+.codexMode .shell { min-height: 100dvh; height: 100dvh; overflow: hidden; }
+/* The folio replaces the live compass, and the rail folds away: a book, not a dashboard. */
+.codexMode .readerLayout { display: block; width: min(100%, 92rem); height: calc(100dvh - var(--codex-chrome, 4.6rem)); padding-bottom: 0; }
+.codexMode .contentsRail { display: none; }
+.codexMode .lumenCompass { display: none; }
+.codexMode.voyageMode .lumenCompass { position: fixed; z-index: 45; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); top: auto; display: block; width: min(20rem, calc(100% - 2rem)); }
+.codexMode .readingColumn { display: flex; height: 100%; min-height: 0; }
+.codexMode .readingPaper { display: flex; width: min(100%, calc(var(--reader-measure) * 2 + 9rem)); min-height: 0; flex-direction: column; padding-bottom: 0; }
+
+.codexBook {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--course-line);
+  border-radius: .55rem;
+  background: var(--course-canvas);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--course-raised) 70%, transparent) inset,
+    0 24px 60px color-mix(in srgb, var(--course-ink) 16%, transparent);
+}
+
+/* Running head: book on the verso, chapter on the recto, as a printed book sets it. */
+.codexHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .85rem clamp(1.1rem, 3.5vw, 3rem) .35rem;
+  color: var(--course-ink-soft);
+  font-size: .52rem;
+  font-weight: 700;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.codexHead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codexHead span:last-child { text-align: right; }
+
+/*
+ * The inset is a margin, not padding: overflow clips at the padding edge, so
+ * padding here would let the following leaf bleed through the outer edge.
+ */
+.codexViewport {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  margin-inline: clamp(1.1rem, 3.5vw, 3rem);
+  touch-action: pan-y;
+}
+
+.codexLeaves {
+  /* Height is set per book by the paginator, snapped to the line grid. */
+  height: 100%;
+  column-fill: auto;
+  column-width: var(--codex-page-width, 32rem);
+  column-gap: var(--codex-gutter, 3.5rem);
+  transform: translateX(calc(var(--codex-offset, 0) * -1px));
+  transition: transform 420ms cubic-bezier(.22, .77, .26, 1);
+  will-change: transform;
+}
+
+/* The gutter: a printed spread darkens toward the binding. */
+.codexGutter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--codex-gutter, 3.5rem);
+  background: linear-gradient(90deg,
+    transparent,
+    color-mix(in srgb, var(--course-ink) 7%, transparent) 42%,
+    color-mix(in srgb, var(--course-ink) 11%, transparent) 50%,
+    color-mix(in srgb, var(--course-ink) 7%, transparent) 58%,
+    transparent);
+  content: "";
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.codexFolios {
+  display: grid;
+  align-items: center;
+  gap: .6rem;
+  grid-template-columns: 2.6rem minmax(0, 1fr) 2.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--course-line) 70%, transparent);
+  padding: .5rem clamp(1.1rem, 3.5vw, 3rem);
+}
+.codexFolios > p { color: var(--course-ink-soft); font-size: .58rem; font-weight: 700; letter-spacing: .06em; text-align: center; }
+.codexFolios button {
+  display: grid;
+  min-height: 2.4rem;
+  place-items: center;
+  border: 1px solid var(--course-line-deep);
+  border-radius: 999px;
+  color: var(--course-ink);
+  font-size: .8rem;
+  font-weight: 800;
+}
+.codexFolios button:disabled { opacity: .32; }
+.codexCatchword { display: block; margin-top: .1rem; color: var(--course-accent-ink); font-size: .52rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+
+/* Turning by clicking the outer third of a leaf, the way a thumb finds the corner. */
+.codexTurnZone {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 16%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.codexTurnZone:first-of-type { left: 0; }
+.codexTurnZone:last-of-type { right: 0; }
+.codexTurnZone:focus-visible { outline: 3px solid var(--course-focus-ring); outline-offset: -4px; }
+
+/* Chapter opening: a printed book gives the title room, then sets the text. */
+.codexMode .unitHeader { min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; break-after: avoid; }
+.codexMode .unitHeader::after,
+.codexMode .chapterScene,
+.codexMode .chapterNumber { display: none; }
+.codexMode .unitHeaderCopy { padding: 0 0 1.4rem; color: var(--course-ink); text-shadow: none; }
+.codexMode .unitHeaderCopy > p { color: var(--course-ink-soft); }
+.codexMode .unitHeaderCopy h1 { max-width: 22ch; font-size: calc(var(--reader-font-size) * 2.1); line-height: 1.06; }
+.codexMode .chapterMeta { display: none; }
+.codexMode .prose { display: block; width: 100%; margin: 0; }
+.codexMode .passage { margin: 0; padding: 0; transform: none; }
+.codexMode .passage + .passage { margin-top: .55em; }
+.codexMode .passageMarker { display: none; }
+.codexMode .sourceParagraph { text-indent: 1.35em; }
+.codexMode .prose > .passage:first-of-type .sourceParagraph,
+.codexMode .sourceHeading + .passage .sourceParagraph { text-indent: 0; }
+.codexMode .sourceHeading { margin-top: .9em; break-after: avoid; }
+.codexMode .unitFooter { display: none; }
+/* Lumen keeps its light on the passage, but a printed page takes no hard-edged box. */
+.codexMode.lumenMode .passage[data-active="true"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--course-accent) 7%, transparent), transparent 82%);
+  box-shadow: none;
+  transform: none;
+}
+
+@media (max-width: 78rem) {
+  .codexMode .readerLayout { height: calc(100dvh - var(--codex-chrome, 4.6rem)); padding-bottom: .6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codexLeaves { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .codexBook { border: 2px solid CanvasText; }
+  .codexGutter { display: none; }
+}
+
 .unitHeader {
   position: relative;
   display: flex;
@@ -486,6 +647,10 @@ ol.sourceList { list-style: decimal; }
 .lumenToggle input:focus-visible + span { outline: 3px solid var(--course-focus-ring); outline-offset: 3px; }
 .lumenToggle strong { font-size: .68rem; }
 .lumenToggle small { margin-top: .14rem; color: var(--course-ink-soft); font-size: .55rem; line-height: 1.5; }
+.modeGrid .formOption span { display: block; min-height: 3.4rem; padding: .6rem .7rem; text-align: left; }
+.modeGrid .formOption strong { display: block; font-size: .64rem; font-weight: 800; }
+.modeGrid .formOption small { display: block; margin-top: .16rem; color: var(--course-ink-soft); font-size: .48rem; line-height: 1.4; }
+.modeGrid .formOption input:checked + span small { color: color-mix(in srgb, var(--course-on-primary) 74%, transparent); }
 .stackedToggle { margin-top: .9rem; border-top: 1px solid var(--course-line); padding-top: .9rem; }
 .copyHistory { display: grid; gap: .3rem; }
 .copyHistory p { color: var(--course-ink); font-family: var(--font-longform), Georgia, serif; font-size: .74rem; line-height: 1.55; }
